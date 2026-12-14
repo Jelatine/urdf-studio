@@ -94,7 +94,9 @@ export function ViewControls({ engine }: { engine: Engine }) {
         if (!e.currentTarget.contains(e.relatedTarget)) setDisplay(false);
       }} onKeyDown={(e) => {
         if (e.key === "Escape" && display) {
+          e.preventDefault();
           e.stopPropagation();
+          e.nativeEvent.stopPropagation();
           setDisplay(false);
           e.currentTarget.querySelector("button")?.focus();
         }

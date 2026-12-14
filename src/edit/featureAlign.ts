@@ -60,7 +60,7 @@ export function applyFeatureConstraint(
     return { ok: false };
   }
 
-  const picks = fa.picks.map(featureInWorld);
+  const picks = fa.picks.map((pick) => (pick ? featureInWorld(pick) : null));
   if (picks.some((pick) => pick === null)) {
     st.setStatus("找不到所选特征的 link", "error");
     return { ok: false };

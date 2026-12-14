@@ -98,8 +98,10 @@ export interface FeaturePick {
 export interface FeatureAlignState {
   joint: string;
   constraint: FeatureConstraint;
-  /** Moving feature first, then reference. */
-  picks: FeaturePick[];
+  /** Moving feature first, then reference (null = not yet picked). */
+  picks: (FeaturePick | null)[];
+  /** Pick slot indices in selection order, so deselect undoes the latest pick. */
+  pickOrder: number[];
   /** When true, only remaps axis from a single line (no second pick). */
   axisOnly: boolean;
 }

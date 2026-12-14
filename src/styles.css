@@ -659,6 +659,39 @@ textarea {
   background: #244574;
   border-color: #5b89c9;
 }
+.vp-header .seg .pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 170px;
+  padding: 2px 6px;
+  background: #283649;
+  border-color: #41556f;
+}
+.vp-header .seg .pick-chip:hover {
+  background: #3a3342;
+  border-color: #c86b6b;
+}
+.vp-header .seg .pick-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+.vp-header .seg .pick-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vp-header .seg .pick-x {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+.vp-header .seg .pick-chip:hover .pick-x {
+  color: #ff8e8e;
+}
 .view-actions {
   margin-left: auto;
 }

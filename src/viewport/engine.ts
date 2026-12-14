@@ -12,11 +12,12 @@ import { adjustLast, currentEntry, meshChanged, runCmd, undoMesh } from "../edit
 import { allMeshes, syncGeometry } from "../mesh/registry";
 import {
   applyFeatureAlign,
-  featureAlignReady,
-  cancelFeatureAlign,
   effectiveJointValues,
   enterEditMode,
+  featureAlignReady,
+  nextFeaturePickIndex,
   pushFeaturePick,
+  removeFeaturePick,
   updateJoint,
 } from "../state/actions";
 import { store, type FeaturePick, type ParamSpec } from "../state/store";
@@ -343,6 +344,7 @@ export class Engine {
     if (st.mode !== prev.mode || st.editTarget !== prev.editTarget) this.setupOverlay();
     if (st.xray !== prev.xray) this.overlay?.setXray(st.xray);
     if (st.fitPreview !== prev.fitPreview && !this.needsRebuild) this.updateFitPreview();
+    if (st.featureAlign !== prev.featureAlign) this.hoverFeature = null;
     if (!this.needsRebuild && (st.featureAlign !== prev.featureAlign || (st.featureAlign && st.jointValues !== prev.jointValues)))
       this.updateFeatureOverlay();
   }
@@ -562,13 +564,16 @@ export class Engine {
       return;
     }
     const len = Math.max(0.04, this.robotView.helperSize * 1.2);
-    fa.picks.forEach((localPick, i) => this.addFeatureVisual(localPick, i === 0 ? 0xff6b3d : 0x3dbbff, len));
+    fa.picks.forEach((localPick, i) => {
+      if (localPick) this.addFeatureVisual(localPick, i === 0 ? 0xff6b3d : 0x3dbbff, len);
+    });
     if (this.hoverFeature && !featureAlignReady(fa)) this.addFeatureVisual(this.hoverFeature, 0xffe066, len * 1.05);
   }
 
   private updateFeatureHover(x: number, y: number) {
     const fa = s().featureAlign;
-    if (!fa || featureAlignReady(fa)) {
+    const idx = fa ? nextFeaturePickIndex(fa) : -1;
+    if (!fa || idx < 0) {
       if (this.hoverFeature) {
         this.hoverFeature = null;
         this.updateFeatureOverlay();
@@ -576,7 +581,7 @@ export class Engine {
       return;
     }
     if (this.needsRebuild) this.rebuildRobot();
-    const kind = nextFeatureKind(fa.constraint, fa.picks.length);
+    const kind = nextFeatureKind(fa.constraint, idx);
     const pick = pickFeatureAt({
       camera: this.camera,
       width: this.container.clientWidth,
@@ -595,9 +600,11 @@ export class Engine {
 
   private featureAlignClick(x: number, y: number) {
     const fa = s().featureAlign;
-    if (!fa || featureAlignReady(fa)) return;
+    if (!fa) return;
+    const idx = nextFeaturePickIndex(fa);
+    if (idx < 0) return;
     if (this.needsRebuild) this.rebuildRobot();
-    const kind = nextFeatureKind(fa.constraint, fa.picks.length);
+    const kind = nextFeatureKind(fa.constraint, idx);
     const pick = pickFeatureAt({
       camera: this.camera,
       width: this.container.clientWidth,
@@ -1106,7 +1113,7 @@ export class Engine {
   };
 
   private onDoubleClick = (e: MouseEvent) => {
-    if (this.overlay || this.modal) return;
+    if (this.overlay || this.modal || s().featureAlign) return;
     const r = this.renderer.domElement.getBoundingClientRect();
     const ref = this.objectClick(e.clientX - r.left, e.clientY - r.top, false);
     if (ref?.meshPath) enterEditMode({ link: ref.link, role: ref.role, index: ref.index, meshPath: ref.meshPath });
@@ -1527,9 +1534,8 @@ export class Engine {
   /** Returns true when the key was consumed by an active modal tool. */
   handleModalKey(e: KeyboardEvent): boolean {
     if (s().featureAlign) {
-      if (e.key === "Escape") {
-        cancelFeatureAlign();
-        this.clearFeatureOverlay();
+      if (e.key === "Escape" || e.key === "Backspace" || e.key === "Delete") {
+        if (removeFeaturePick()) this.hoverFeature = null;
         return true;
       }
       if (e.key === "Enter") {

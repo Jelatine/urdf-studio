@@ -1,7 +1,16 @@
 import { runCmd } from "../edit/meshOps";
 import { useShallow } from "zustand/react/shallow";
 import { Icon } from "./Icon";
-import { applyFeatureAlign, featureAlignReady, cancelFeatureAlign, enterEditMode, exitEditMode, setFeatureAlignConstraint } from "../state/actions";
+import {
+  applyFeatureAlign,
+  cancelFeatureAlign,
+  clearFeaturePicks,
+  enterEditMode,
+  exitEditMode,
+  featureAlignReady,
+  removeFeaturePick,
+  setFeatureAlignConstraint,
+} from "../state/actions";
 import { useStore, type FeatureConstraint } from "../state/store";
 
 const ALIGN_OPTS: { id: FeatureConstraint; label: string }[] = [
@@ -68,12 +77,40 @@ export function ViewportHeader() {
               </button>
             ))}
           </div>
+          {fa.picks.some(Boolean) && (
+            <div className="seg" role="group" aria-label="已选特征">
+              {fa.picks.map((pick, i) =>
+                pick ? (
+                  <button
+                    key={i}
+                    className="pick-chip"
+                    onClick={() => removeFeaturePick(i)}
+                    title={`点击取消选择${fa.constraint === "axisAlign" ? "目标特征" : i === 0 ? "移动特征" : "参考特征"}：${pick.link} (${pick.label})`}
+                  >
+                    <span className="pick-dot" style={{ background: i === 0 ? "#ff6b3d" : "#3dbbff" }} />
+                    <span className="pick-label">
+                      {fa.constraint === "axisAlign" ? "特征" : i === 0 ? "移动" : "参考"}: {pick.label}
+                    </span>
+                    <span className="pick-x" aria-hidden="true">×</span>
+                  </button>
+                ) : null,
+              )}
+              {fa.picks.filter(Boolean).length > 1 && (
+                <button onClick={clearFeaturePicks} title="清空所有已选特征">
+                  清空
+                </button>
+              )}
+            </div>
+          )}
           <div className="seg">
-            <button onClick={applyFeatureAlign} disabled={!featureAlignReady(fa)} title="Enter">
+            <button onClick={() => removeFeaturePick()} disabled={!fa.picks.some(Boolean)} title="取消选择上一个特征 (Esc / Backspace)">
+              取消选择
+            </button>
+            <button onClick={applyFeatureAlign} disabled={!featureAlignReady(fa)} title="应用特征对齐 (Enter)">
               应用
             </button>
-            <button onClick={() => cancelFeatureAlign()} title="Esc">
-              取消
+            <button onClick={() => cancelFeatureAlign()} title="退出特征对齐模式">
+              退出
             </button>
           </div>
         </>

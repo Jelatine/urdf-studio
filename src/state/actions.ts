@@ -573,6 +573,10 @@ const CONSTRAINT_PICKS: Record<FeatureConstraint, { moving: string; reference: s
   axisAlign: { moving: "目标直线（关节轴对齐到此）", reference: "", count: 1 },
 };
 
+function emptyPicks(constraint: FeatureConstraint): (FeaturePick | null)[] {
+  return Array.from({ length: CONSTRAINT_PICKS[constraint].count }, () => null);
+}
+
 export function beginFeatureAlign(opts: { joint?: string; constraint?: FeatureConstraint; axisOnly?: boolean } = {}) {
   const { robot, selection, mode } = s();
   if (!robot || mode === "edit") {
@@ -590,7 +594,8 @@ export function beginFeatureAlign(opts: { joint?: string; constraint?: FeatureCo
   const state: FeatureAlignState = {
     joint: jointName,
     constraint,
-    picks: [],
+    picks: emptyPicks(constraint),
+    pickOrder: [],
     axisOnly: !!opts.axisOnly || constraint === "axisAlign",
   };
   store.setState({
@@ -606,7 +611,7 @@ export function beginFeatureAlign(opts: { joint?: string; constraint?: FeatureCo
 export function cancelFeatureAlign() {
   if (!s().featureAlign) return;
   store.setState({ featureAlign: null, modalHint: null });
-  s().setStatus("已取消特征对齐");
+  s().setStatus("已退出特征对齐");
 }
 
 export function setFeatureAlignConstraint(constraint: FeatureConstraint) {
@@ -615,45 +620,103 @@ export function setFeatureAlignConstraint(constraint: FeatureConstraint) {
   const next: FeatureAlignState = {
     ...fa,
     constraint,
-    picks: [],
+    picks: emptyPicks(constraint),
+    pickOrder: [],
     axisOnly: constraint === "axisAlign",
   };
   store.setState({ featureAlign: next, modalHint: featureAlignHint(next) });
   s().setStatus(featureAlignHint(next));
 }
 
+export function nextFeaturePickIndex(fa: FeatureAlignState): number {
+  const need = CONSTRAINT_PICKS[fa.constraint].count;
+  for (let i = 0; i < need; i++) {
+    if (!fa.picks[i]) return i;
+  }
+  return -1;
+}
+
 export function featureAlignHint(fa: FeatureAlignState): string {
   const meta = CONSTRAINT_PICKS[fa.constraint];
   const need = meta.count;
-  if (fa.picks.length >= need) return `特征已选齐 — Enter 应用，Esc 取消`;
-  const which = fa.picks.length === 0 ? meta.moving : meta.reference;
+  const picked = fa.picks.filter(Boolean).length;
+  const idx = nextFeaturePickIndex(fa);
+  if (idx < 0) return `特征已选齐 — Enter 应用，Esc 取消选择`;
+  const which = idx === 0 ? meta.moving : meta.reference;
   const kindHint =
     fa.constraint === "concentric"
       ? "点击圆柱面附近以拟合圆心"
-      : fa.constraint === "collinear" && fa.picks.length === 0
+      : fa.constraint === "collinear" && idx === 0
         ? "点击顶点或边中点"
         : "点击网格边以拾取直线";
-  return `特征对齐 [${fa.joint}] ${fa.constraint}: 选择${which}（${kindHint}）(${fa.picks.length}/${need})`;
+  const undoHint = picked > 0 ? "，Esc 取消选择" : "";
+  return `特征对齐 [${fa.joint}] ${fa.constraint}: 选择${which}（${kindHint}）(${picked}/${need})${undoHint}`;
 }
 
 export function featureAlignReady(fa: FeatureAlignState) {
-  return fa.picks.length >= CONSTRAINT_PICKS[fa.constraint].count;
+  return nextFeaturePickIndex(fa) === -1;
 }
 
 export function pushFeaturePick(pick: FeaturePick) {
   const { featureAlign: fa, robot } = s();
-  if (!fa || !robot || featureAlignReady(fa)) return;
+  if (!fa || !robot) return;
+  const idx = nextFeaturePickIndex(fa);
+  if (idx < 0) return;
   if (fa.constraint !== "axisAlign") {
     const joint = robot.joints.find((j) => j.name === fa.joint);
     if (!joint) return;
-    const moving = fa.picks.length === 0;
+    const moving = idx === 0;
     if (subtree(robot, joint.child).links.has(pick.link) !== moving) {
       s().setStatus(moving ? "移动特征必须位于子 link 子树内" : "参考特征必须位于子 link 子树外", "error");
       return;
     }
   }
-  const picks = [...fa.picks, pick];
-  const next = { ...fa, picks };
+  const picks = [...fa.picks];
+  picks[idx] = pick;
+  const pickOrder = [...fa.pickOrder.filter((i) => i !== idx), idx];
+  const next: FeatureAlignState = { ...fa, picks, pickOrder };
+  store.setState({ featureAlign: next, modalHint: featureAlignHint(next) });
+  s().setStatus(featureAlignHint(next));
+}
+
+export function removeFeaturePick(index?: number): boolean {
+  const fa = s().featureAlign;
+  if (!fa) return false;
+  let idx = index;
+  if (idx === undefined) {
+    for (let i = fa.pickOrder.length - 1; i >= 0; i--) {
+      if (fa.picks[fa.pickOrder[i]]) {
+        idx = fa.pickOrder[i];
+        break;
+      }
+    }
+    if (idx === undefined) {
+      for (let i = fa.picks.length - 1; i >= 0; i--) {
+        if (fa.picks[i]) {
+          idx = i;
+          break;
+        }
+      }
+    }
+  }
+  if (idx === undefined || idx < 0 || idx >= fa.picks.length || !fa.picks[idx]) return false;
+  const picks = [...fa.picks];
+  picks[idx] = null;
+  const pickOrder = fa.pickOrder.filter((i) => i !== idx);
+  const next: FeatureAlignState = { ...fa, picks, pickOrder };
+  store.setState({ featureAlign: next, modalHint: featureAlignHint(next) });
+  s().setStatus(featureAlignHint(next));
+  return true;
+}
+
+export function clearFeaturePicks() {
+  const fa = s().featureAlign;
+  if (!fa || !fa.picks.some(Boolean)) return;
+  const next: FeatureAlignState = {
+    ...fa,
+    picks: emptyPicks(fa.constraint),
+    pickOrder: [],
+  };
   store.setState({ featureAlign: next, modalHint: featureAlignHint(next) });
   s().setStatus(featureAlignHint(next));
 }
@@ -672,7 +735,9 @@ export function applyFeatureAlign() {
       return;
     }
     const { links } = subtree(robot, joint.child);
-    if (!links.has(fa.picks[0].link) || links.has(fa.picks[1].link)) {
+    const movingPick = fa.picks[0];
+    const refPick = fa.picks[1];
+    if (!movingPick || !refPick || !links.has(movingPick.link) || links.has(refPick.link)) {
       s().setStatus("移动特征和参考特征必须位于关节两侧", "error");
       return;
     }
